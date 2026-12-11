@@ -15,6 +15,7 @@ downloaded, then it is thrown away too.
 """
 import io
 import re
+import statistics
 import secrets
 import time
 from decimal import Decimal, ROUND_HALF_UP
@@ -195,6 +196,18 @@ def newest_first(rows):
         rows.reverse()
     return rows
 
+# Shift all columns by the median gap between the Balance column and the nearest amount.
+def align_columns(lines, cols, formats):
+    """Headers are not always right above the amounts. Measure the gap on the
+    Balance column, which every transaction row has, and shift all columns by it."""
+    gaps = []
+    for ws in lines:
+        if read_date(ws, formats) and MONEY.match(ws[-1]["text"]):
+            gaps.append(ws[-1]["x1"] - cols["balance"])
+    if not gaps:
+        return cols
+    shift = statistics.median(gaps)
+    return {name: x + shift for name, x in cols.items()}
 
 # Read the PDF and extract transaction rows
 def read_pdf(data):
@@ -211,9 +224,11 @@ def read_pdf(data):
     rows, cols = [], None
     for words in pages_words:
         lines = group_lines(words)
-        cols = find_columns(lines) or cols
+        found = find_columns(lines)
+        if found:
+            cols = align_columns(lines, found, formats)
         if not cols:
-            continue
+                continue
         text_edge = min(cols.values()) - 80       # descriptions end before the money columns
         last_top = None
         for ws in lines:
