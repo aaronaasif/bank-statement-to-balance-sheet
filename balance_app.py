@@ -71,7 +71,7 @@ class StatementError(Exception):
 # 1. Reading the PDF
 # ----------------------------------------------------------------------------
 def num(text):
-    return Decimal(text.replace(",", ""))
+    return Decimal(re.sub(r"[^\d.\-]", "", text))      # keep only digits, dot and minus
 
 
 def wht_of(amount):
@@ -155,7 +155,8 @@ def read_date(ws, formats):
                     pass
     return None
 
-MONEY = re.compile(r"^-?[\d,]+\.\d{2}$")
+MONEY = re.compile(r"^[-+]?(?:[A-Z]{3}|[$£€])?[-+]?[\d,]+\.\d{2}$")   # 1,234.56  PKR1,234.56  -$1,234.56
+SIGNS = {"+": "credit", "-": "debit"}                                  # a sign printed before an amount
 COLUMN_TOLERANCE = 15          # how far (in points) an amount may sit from its column edge
 
 # Return a row dict if the line is a transaction, else None.
@@ -166,15 +167,21 @@ def read_row(ws, cols, formats):
         return None
     day, used = found
     row = {"date": day.isoformat(), "desc": "", "debit": ZERO, "credit": ZERO, "balance": None}
-    desc = []
+    desc, sign = [], None
     for w in ws[used:]:
-        name = min(cols, key=lambda c: abs(cols[c] - w["x1"]))      # nearest column
-        if MONEY.match(w["text"]) and abs(cols[name] - w["x1"]) <= COLUMN_TOLERANCE:
-            row[name] = num(w["text"])
+        text = w["text"]
+        if text in SIGNS:                      # remember the sign for the next amount
+            sign = SIGNS[text]
+            continue
+        name = min(cols, key=lambda c: abs(cols[c] - w["x1"]))
+        if MONEY.match(text) and sign and name != "balance":
+            row[sign] = abs(num(text))         # the sign decides the column
+        elif MONEY.match(text) and abs(cols[name] - w["x1"]) <= COLUMN_TOLERANCE:
+            value = num(text)
+            row[name] = abs(value) if name in ("debit", "credit") else value
         else:
-            desc.append(w["text"])
-    if row["balance"] is None:
-        return None                      # a dated line without a balance is not a transaction
+            desc.append(text)
+        sign = None
     row["desc"] = " ".join(desc)
     return split_amount(row)
 
@@ -209,6 +216,17 @@ def align_columns(lines, cols, formats):
     shift = statistics.median(gaps)
     return {name: x + shift for name, x in cols.items()}
 
+# Correct balances that are missing their minus sign. Some banks print an overdrawn balance without its minus sign.
+def restore_minus_signs(rows):
+    """Some banks print an overdrawn balance without its minus sign.
+    If a balance only fits the running total as a negative number, make it negative."""
+    old = rows[::-1]                                  # oldest first
+    for prev, r in zip(old, old[1:]):
+        expected = prev["balance"] - r["debit"] + r["credit"]
+        if r["balance"] != expected and r["balance"] == -expected:
+            r["balance"] = expected
+    return rows
+
 # Read the PDF and extract transaction rows
 def read_pdf(data):
     """Return (rows, page_count). Rows come back newest first."""
@@ -218,8 +236,11 @@ def read_pdf(data):
         raise StatementError("This file could not be opened as a PDF. It may be damaged or password protected.")
 
     with pdf:
-        pages_words = [page.extract_words() for page in pdf.pages]
-    formats = DATE_FORMATS + [slash_format(pages_words)]
+        pages_words = []
+        for page in pdf.pages:
+            pages_words.append(page.extract_words())
+            page.close()          # free this page's memory before reading the next
+        formats = DATE_FORMATS + [slash_format(pages_words)]
 
     rows, cols = [], None
     for words in pages_words:
@@ -248,7 +269,7 @@ def read_pdf(data):
             "Date, Debit/Credit (or Amount) and Balance columns. A scanned (image) "
             "statement will not work."
         )
-    return newest_first(rows), len(pages_words)
+    return restore_minus_signs(newest_first(rows)), len(pages_words)
 
 
 # ----------------------------------------------------------------------------
