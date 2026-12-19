@@ -236,8 +236,11 @@ def read_pdf(data):
         raise StatementError("This file could not be opened as a PDF. It may be damaged or password protected.")
 
     with pdf:
-        pages_words = [page.extract_words() for page in pdf.pages]
-    formats = DATE_FORMATS + [slash_format(pages_words)]
+        pages_words = []
+        for page in pdf.pages:
+            pages_words.append(page.extract_words())
+            page.close()          # free this page's memory before reading the next
+        formats = DATE_FORMATS + [slash_format(pages_words)]
 
     rows, cols = [], None
     for words in pages_words:
