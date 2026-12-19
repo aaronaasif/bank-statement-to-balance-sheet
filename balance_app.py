@@ -45,16 +45,28 @@ TAX_KEYWORDS = ["WITHHOLDING TAX"]
 RULES = [
     ("UTILITY BILL", "Utility bills"),
     ("UBP", "Utility bills"),
+    ("UTILITY", "Utility bills"),
+    ("ELECTRIC", "Utility bills"),
+    ("PHONE BILL", "Utility bills"),
+    ("INTERNET", "Utility bills"),
+    ("RENT PAYMENT", "Rent"),
+    ("INSURANCE", "Insurance"),
     ("CASH WITHDRAWAL", "Cash withdrawals"),
     ("CASH WITHDRAWL", "Cash withdrawals"),
+    ("ATM WITHDRAWAL", "Cash withdrawals"),
     ("WITHDRL", "Other withdrawals"),
     ("POS PURCHASE", "POS"),
+    ("DEBIT CARD PURCHASE", "Card purchases"),
+    ("CHECK #", "Checks"),
     ("RAAST", "Raast"),
+    ("ZELLE", "Transfers"),
     ("IBFT", "Transfers"),
     ("IBT", "Transfers"),
     ("TRANSFER", "Transfers"),
     ("SALARY", "Salary"),
+    ("PAYROLL", "Salary"),
     ("DEPOSIT", "Deposits"),
+    ("ACH", "Direct debits"),
 ]
 
 ZERO = Decimal("0.00")
