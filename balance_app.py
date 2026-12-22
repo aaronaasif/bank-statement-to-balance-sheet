@@ -51,6 +51,12 @@ RULES = [
     ("INTERNET", "Utility bills"),
     ("RENT PAYMENT", "Rent"),
     ("INSURANCE", "Insurance"),
+    ("COUNCIL TAX", "Utility bills"),
+    ("WATER", "Utility bills"),
+    ("VODAFONE", "Utility bills"),
+    ("SKY DIGITAL", "Utility bills"),
+    ("TV LICENCE", "Utility bills"),
+    ("TFR TO SAVINGS", "Savings"),
     ("CASH WITHDRAWAL", "Cash withdrawals"),
     ("CASH WITHDRAWL", "Cash withdrawals"),
     ("ATM WITHDRAWAL", "Cash withdrawals"),
@@ -67,6 +73,11 @@ RULES = [
     ("PAYROLL", "Salary"),
     ("DEPOSIT", "Deposits"),
     ("ACH", "Direct debits"),
+    ("DEB ", "Card purchases"),
+    ("FPO ", "Transfers"),
+    ("FPI ", "Transfers"),
+    ("SO ", "Standing orders"),
+    ("DD ", "Direct debits"),
 ]
 
 ZERO = Decimal("0.00")
@@ -120,6 +131,8 @@ HEADER_WORDS = {
     "balance": {"balance"},
 }
 
+UNIT = re.compile(r"^\([^)]{1,4}\)$")   # (£), ($), (GBP)
+
 def find_columns(lines):
     """Find the header line. Return {column name: right edge x}, or None."""
     for ws in lines:
@@ -129,13 +142,16 @@ def find_columns(lines):
             for name, words in HEADER_WORDS.items():
                 if text in words:
                     cols[name] = w["x1"]
+            if UNIT.match(text) and cols:      # "(£)" after a header word: the column ends there
+                last = max(cols, key=cols.get)
+                if 0 < w["x0"] - cols[last] < 8: cols[last] = w["x1"]
         two = "debit" in cols and "credit" in cols
         if "balance" in cols and (two or "amount" in cols):
             return cols
     return None
 
 
-DATE_FORMATS = ["%Y-%m-%d", "%d %b %Y", "%d-%b-%Y", "%d %B %Y"]
+DATE_FORMATS = ["%Y-%m-%d", "%d %b %Y", "%d-%b-%Y", "%d %B %Y", "%d %b %y"]
 SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})/\d{4}$")
 # Return the date format string for a slash-separated date, based on the first two numbers w.r.t month in mid.
 def slash_format(pages_words):
@@ -172,11 +188,12 @@ SIGNS = {"+": "credit", "-": "debit"}                                  # a sign 
 COLUMN_TOLERANCE = 15          # how far (in points) an amount may sit from its column edge
 
 # Return a row dict if the line is a transaction, else None.
-def read_row(ws, cols, formats):
+def read_row(ws, cols, formats, last_day=None):
     """Turn one line of words into a row, or None if it is not a transaction."""
     found = read_date(ws, formats)
     if not found:
-        return None
+        if last_day is None: return None
+        found = (last_day, 0)                  # no date printed: same day as the row above
     day, used = found
     row = {"date": day.isoformat(), "desc": "", "debit": ZERO, "credit": ZERO, "balance": None}
     desc, sign = [], None
@@ -194,6 +211,8 @@ def read_row(ws, cols, formats):
         else:
             desc.append(text)
         sign = None
+    if used == 0 and (row["balance"] is None or not (row["debit"] or row["credit"] or row.get("amount"))):
+        return None                            # undated line that isn't a transaction
     row["desc"] = " ".join(desc)
     return split_amount(row)
 
@@ -265,7 +284,8 @@ def read_pdf(data):
         text_edge = min(cols.values()) - 80       # descriptions end before the money columns
         last_top = None
         for ws in lines:
-            row = read_row(ws, cols, formats)
+            last_day = datetime.fromisoformat(rows[-1]["date"]).date() if rows else None
+            row = read_row(ws, cols, formats, last_day)
             if row:
                 rows.append(row)
                 last_top = ws[0]["top"]
@@ -589,7 +609,7 @@ PAGE = r"""<!doctype html>
   .error[hidden], #results[hidden] { display: none; }
 
   .status { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 26px 0 16px; }
-  .badge { background: background: #e3f1e8; color: var(--credit); font-weight: 600; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; }
+  .badge { background: #e3f1e8; color: var(--credit); font-weight: 600; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; }
   .badge.warn { background: var(--warn-soft); color: var(--warn); }
   .status span.t { color: var(--muted); }
   .warnbox { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 12px 18px; margin-bottom: 16px; font-size: 14px; }
